@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B FP8 on TensorFold: NaN from the first token with one photo sent 4 times in a message (FP8 KV cache)
 
-Some requests with several photos in one message make Qwen4-35B-A3B FP8, served by TensorFold, produce NaN output from the very first token. It can be reproduced with 7 or 9 different photos, or with a single photo sent 4 times. It happens with the recipe's default FP8 KV cache; with a BF16 KV cache (`KV_DTYPE=bf16`) every failing case works. Same bug as MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark#8 (https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark/issues/8). Found while using the Pi coding agent, which reads several photos into one conversation; this folder reproduces it with one plain request and public-domain photos.
+Sending one photo 4 times in a single message makes Qwen4-35B-A3B FP8, served by TensorFold, produce NaN output from the very first token, every time. Which requests fail depends on the exact images (3 or 5 copies of the same photo work, 7 or 9 different photos fail); a request that fails always fails. It happens with the recipe's default FP8 KV cache; with a BF16 KV cache (`KV_DTYPE=bf16`) every failing case works. Same bug as MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark#8 (https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark/issues/8). Found while using the Pi coding agent, which reads several photos into one conversation; this folder reproduces it with one plain request and public-domain photos.
 
 ## Setup
 
