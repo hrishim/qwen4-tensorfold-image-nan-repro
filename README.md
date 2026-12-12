@@ -133,3 +133,9 @@ Sent with `repro.py` (model `qwen/qwen4-35b-a3b`) through a small local relay th
 | `--photos 9` | OK | OK | OK | BROKEN |
 
 The FP8 providers do not say whose FP8 weights they serve. The coding agent's original task, the one that crashed TensorFold, also ran normally on the BF16 provider.
+
+## Licence
+
+`repro.py` and the text in this repository are under the MIT licence (see `LICENSE`).
+
+The photos in `photos/` are not covered by that licence. They are separate works by their photographers, published on StockSnap under **CC0 1.0 Universal** (public domain dedication, https://creativecommons.org/publicdomain/zero/1.0/): free to use, copy and share for any purpose, with no attribution required. Each photo's source page is listed in `photos/SOURCES.md`.

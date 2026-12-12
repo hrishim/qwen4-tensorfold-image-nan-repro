@@ -1,4 +1,4 @@
-Real photos, all CC0 (public domain dedication) from StockSnap, found through Openverse (https://openverse.org, licence filter CC0). Downloaded 2026-12-12 at StockSnap's 960-pixel size, unchanged.
+Real photos, all under CC0 1.0 Universal (public domain dedication, https://creativecommons.org/publicdomain/zero/1.0/) from StockSnap, found through Openverse (https://openverse.org, licence filter CC0). Downloaded 2026-12-12 at StockSnap's 960-pixel size, unchanged.
 
 - photo_1.jpg: https://stocksnap.io/photo/kitchen-table-B3M57Q3I7H (CC0)
 - photo_2.jpg: https://stocksnap.io/photo/house-interior-APBDJIC32G (CC0)
