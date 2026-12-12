@@ -1,0 +1,135 @@
+# Qwen4-35B-A3B FP8 on TensorFold: NaN output from the first token on some requests with several photos
+
+Some requests with several photos in one message make Qwen4-35B-A3B FP8, served by TensorFold, produce NaN output from the very first token. It can be reproduced with 7 or 9 different photos, or with a single photo sent 4 times. Found while using the Pi coding agent, which reads several photos into one conversation; this folder reproduces it with one plain request and public-domain photos.
+
+## Setup
+
+- One NVIDIA DGX Spark (GB10, 128 GB), Ubuntu 24.04.5 LTS, kernel 7.0.0-1019-nvidia, driver 580.178.04 (CUDA 13.0), Docker 29.6.2.
+- Recipe: https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark at commit `9d5ad0d9143afea23876a37e557eddc2b4670fc4`, which bundles TensorFold's source (https://github.com/ashhart/TensorFold); image built from the recipe (`tensorfold:source`).
+- Weights `Qwen/Qwen4-35B-A3B-FP8` (snapshot `96ea0a85…`), drafter `RadixArk/Qwen4-35B-A3B-Dflash2` (snapshot `162f0a55…`).
+- Recipe defaults (512K context, 16 parallel, FP8 KV cache, thinking on, vision on, DFlash2 drafter). Tested with the command `./start.sh` builds, changed only to bind 127.0.0.1 (with `--allowed-host` entries), `MAX_TOKENS=262144`, `DROP_CACHES=0` and running in the foreground; the requests were sent straight to the engine's port.
+
+## Run
+
+```bash
+./start.sh                       # in the recipe folder; serves on http://127.0.0.1:8888/v1
+
+# one photo, sent several times
+python3 repro.py                 # 4 copies of photo_6.jpg -> RESULT: BROKEN (NaN output)
+python3 repro.py --copies 3      # 3 copies of photo_6.jpg -> RESULT: OK
+
+# all the photos, each once
+python3 repro.py --photos 9      # photo_1.jpg to photo_9.jpg -> RESULT: BROKEN
+python3 repro.py --photos 8      # photo_1.jpg to photo_8.jpg -> RESULT: OK
+```
+
+`repro.py` uses only the Python standard library. It sends one user message: the text "Describe these photos." followed by the photos, all in that one message. The photos are 9 CC0 photos from StockSnap in `photos/` (kitchen and food scenes, 960 pixels wide; sources in `photos/SOURCES.md`). Options:
+
+- `--photos N`: send the first N different photos, `photo_1.jpg` to `photo_N.jpg` (1 to 9).
+- `--copies N`: send N copies of one photo (default 4); ignored when `--photos` is given.
+- `--photo K`: which photo `--copies` repeats (default 6, `photo_6.jpg`).
+- `--url` (default `http://127.0.0.1:8888/v1`), `--model` (default: the first model the server lists), `--max-tokens` (default 64).
+
+## Results
+
+Each case was run at least twice, always with the same outcome.
+
+All the photos, each once (`--photos N`):
+
+| N | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| Result | OK | OK | OK | OK | OK | OK | BROKEN | OK | BROKEN |
+
+One photo, sent N times (`--copies N`, `photo_6.jpg`):
+
+| N | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| Result | OK | OK | OK | BROKEN | OK | OK | BROKEN | OK | BROKEN |
+
+Each photo sent 1, 4, 7 and 9 times (`--photo K --copies N`):
+
+| Photo | 1 copy | 4 copies | 7 copies | 9 copies |
+|---|---|---|---|---|
+| `photo_1.jpg` | OK | OK | OK | OK |
+| `photo_2.jpg` | OK | OK | OK | BROKEN |
+| `photo_3.jpg` | OK | BROKEN | OK | OK |
+| `photo_4.jpg` | OK | OK | OK | BROKEN |
+| `photo_5.jpg` | OK | OK | BROKEN | OK |
+| `photo_6.jpg` | OK | BROKEN | BROKEN | BROKEN |
+| `photo_7.jpg` | OK | OK | OK | BROKEN |
+| `photo_8.jpg` | OK | OK | OK | BROKEN |
+| `photo_9.jpg` | OK | BROKEN | OK | BROKEN |
+
+So it is not simply "too many photos": a given request always fails or always works, and one more photo can make a failing request work again.
+
+## What happens
+
+The stream opens, the first reasoning token is `!`, then the engine sends an error. Output of `repro.py` with its defaults (this server serves the model under the name `qwen4-35b-fp8`; the recipe's default name is `Qwen4-35B-FP8`):
+
+```text
+model qwen4-35b-fp8, 4 copies of photo_6.jpg, in one message
+reply starts: '!'
+error: ProposalNonfinite
+RESULT: BROKEN (NaN output)
+```
+
+Engine log (DFlash2 drafter, freshly started engine; the only request before it was a one-word "hi"):
+
+```text
+info: prompt cache: 2434 tokens, resumed at 15, kept 1; 3 states, 220 MiB and 0 MiB spare of 16384 MiB (hits 1, misses 1, evicted 0, refused 0, failed 0, trimmed 0)
+Flash Next ProposalNonfinite stream=request kind=verify row=0 rows=5 len=2433 cap=2530 top=-inf lse=nan cache=own input=not_captured scores=raw row_finite=null
+warning: lane host: a round failed (ProposalNonfinite): the round's streams fail
+[tensorfold] ended chatcmpl-1cc18f381932db117f05adde0f249aac reason=error (ProposalNonfinite) prompt=2434 tokens=1 after=1.92s
+[tensorfold] stream error: ProposalNonfinite
+```
+
+## The original failure, in the coding agent
+
+The fault was first hit through Pi, with a longer conversation (22 messages, 9 different photos read with Pi's `read` tool). Replaying that one request on its own gave:
+
+| Engine setting | Result |
+|---|---|
+| DFlash2 drafter (default) | engine **crashed** (trace below), every time (the 4 times the coding agent sent it, and a later replay) |
+| Built-in MTP drafter (`DFLASH=0`) | `ProposalNonfinite` error, 3 sends out of 3 |
+| No drafter (`DRAFTS=0`) | endless `!!!!…` (11,071 tokens of `!` before the request was cancelled; sent once) |
+
+With the photos in that request replaced by text, it worked. The MTP log shows the main model's output is already non-finite before any drafting:
+
+```text
+Flash Next ProposalNonfinite stream=request len=6772 cap=39572 top=-inf lse=nan cache=own batched=false input=head_streams input_finite=false row_finite=false
+```
+
+The crash (DFlash2):
+
+```text
+Segmentation fault at address 0xed04586bee00
+/tensorfold/zig/src/core/lanes/draft_tree.zig:126:5: 0x56d9820 in bf32 (tensorfold-native)
+/tensorfold/zig/src/core/lanes/draft_tree.zig:133:80: 0x56d93bb in choice (tensorfold-native)
+/tensorfold/zig/src/core/lanes/draft_tree.zig:152:21: 0x56d1b5f in chain (tensorfold-native)
+/tensorfold/zig/src/families/qwen3_5/cuda_draft.zig:482:26: 0x5eabffb in holdFn (tensorfold-native)
+/tensorfold/zig/src/native/cuda_bound.zig:94:44: 0x538e61b in f (tensorfold-native)
+/tensorfold/zig/src/core/lanes/open_first.zig:54:22: 0x59d548b in opened (tensorfold-native)
+/tensorfold/zig/src/core/lanes/open.zig:22:20: 0x59f2c17 in addCommitted (tensorfold-native)
+/tensorfold/zig/src/core/lane_host_run.zig:39:26: 0x5986927 in loop__func_21281 (tensorfold-native)
+```
+
+## What was ruled out
+
+- **Not one bad photo:** every photo works on its own.
+- **Not engine state:** fails as the first image request on a freshly started engine, and every time it is repeated.
+- **Not prompt length or the prefill chunk:** 4 copies of `photo_6.jpg` are 2,434 prompt tokens and fail, while 5 copies are longer and work; the prefill chunk is 4,352 tokens.
+- **Not the request, and not the FP8 precision as such:** the same requests get normal replies from Qwen4-35B-A3B on OpenRouter, both in BF16 and in FP8 (see below).
+
+## The same requests on OpenRouter
+
+Sent with `repro.py` (model `qwen/qwen4-35b-a3b`) through a small local relay that added the OpenRouter API key and pinned each request to one provider and one precision, with no fallback to another (`repro.py` itself sends no API key):
+
+| Request | Featherless, BF16 | Modal, FP8 | AkashML, FP8 | TensorFold FP8 (this setup) |
+|---|---|---|---|---|
+| 4 copies of `photo_6.jpg` | OK | OK | OK | BROKEN |
+| 7 copies of `photo_6.jpg` | OK | OK | OK | BROKEN |
+| 9 copies of `photo_6.jpg` | OK | OK | OK | BROKEN |
+| `--photos 7` | not tried | OK | OK | BROKEN |
+| `--photos 9` | OK | OK | OK | BROKEN |
+
+The FP8 providers do not say whose FP8 weights they serve. The coding agent's original task, the one that crashed TensorFold, also ran normally on the BF16 provider.
