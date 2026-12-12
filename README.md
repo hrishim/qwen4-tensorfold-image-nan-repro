@@ -1,11 +1,11 @@
-# Qwen4-35B-A3B FP8 on TensorFold: NaN output from the first token on some requests with several photos
+# Qwen4-35B-A3B FP8 on TensorFold: NaN output from the first token on some requests with several photos (FP8 KV cache)
 
-Some requests with several photos in one message make Qwen4-35B-A3B FP8, served by TensorFold, produce NaN output from the very first token. It can be reproduced with 7 or 9 different photos, or with a single photo sent 4 times. Found while using the Pi coding agent, which reads several photos into one conversation; this folder reproduces it with one plain request and public-domain photos.
+Some requests with several photos in one message make Qwen4-35B-A3B FP8, served by TensorFold, produce NaN output from the very first token. It can be reproduced with 7 or 9 different photos, or with a single photo sent 4 times. It happens with the recipe's default FP8 KV cache; with a BF16 KV cache (`KV_DTYPE=bf16`) every failing case works. Same bug as MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark#8 (https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark/issues/8). Found while using the Pi coding agent, which reads several photos into one conversation; this folder reproduces it with one plain request and public-domain photos.
 
 ## Setup
 
 - One NVIDIA DGX Spark (GB10, 128 GB), Ubuntu 24.04.5 LTS, kernel 7.0.0-1019-nvidia, driver 580.178.04 (CUDA 13.0), Docker 29.6.2.
-- Recipe: https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark at commit `9d5ad0d9143afea23876a37e557eddc2b4670fc4`, which bundles TensorFold's source (https://github.com/ashhart/TensorFold); image built from the recipe (`tensorfold:source`).
+- Recipe: https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark at commit `9d5ad0d9143afea23876a37e557eddc2b4670fc4`, which bundles TensorFold's source (https://github.com/ashhart/TensorFold); image built from the recipe (`tensorfold:source`), `tensorfold-native --version`: `tensorfold-native 1.3.8`.
 - Weights `Qwen/Qwen4-35B-A3B-FP8` (snapshot `96ea0a85…`), drafter `RadixArk/Qwen4-35B-A3B-Dflash2` (snapshot `162f0a55…`).
 - Recipe defaults (512K context, 16 parallel, FP8 KV cache, thinking on, vision on, DFlash2 drafter). Tested with the command `./start.sh` builds, changed only to bind 127.0.0.1 (with `--allowed-host` entries), `MAX_TOKENS=262144`, `DROP_CACHES=0` and running in the foreground; the requests were sent straight to the engine's port.
 
@@ -61,6 +61,18 @@ Each photo sent 1, 4, 7 and 9 times (`--photo K --copies N`):
 | `photo_9.jpg` | OK | BROKEN | OK | BROKEN |
 
 So it is not simply "too many photos": a given request always fails or always works, and one more photo can make a failing request work again.
+
+## FP8 KV cache is the trigger
+
+With only the KV cache changed to BF16 (`KV_DTYPE=bf16`, which makes `start.sh` pass `--kv-cache bf16`; context, parallel slots, drafter and everything else as above), every failing case works:
+
+| Request | FP8 KV cache (recipe default) | BF16 KV cache |
+|---|---|---|
+| 4, 7 and 9 copies of `photo_6.jpg` | BROKEN | OK |
+| `--photos 7`, `--photos 9` | BROKEN | OK |
+| 4 copies of `photo_3.jpg`, 4 copies of `photo_9.jpg` | BROKEN | OK |
+
+(BF16 runs: the 7 requests above once each, plus 4 copies of `photo_6.jpg` and `--photos 9` a second time; all OK.) This matches the finding in MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark#8, where a single 1500x2000 photo fails the same way with the FP8 KV cache and works with BF16, with both the DFlash2 and the MTP drafter. Workaround: `KV_DTYPE=bf16 ./start.sh` (more memory per token of context; the recipe's defaults of 512K context and 16 slots still loaded on one DGX Spark).
 
 ## What happens
 
