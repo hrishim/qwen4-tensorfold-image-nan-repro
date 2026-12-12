@@ -99,9 +99,15 @@ With the photos in that request replaced by text, it worked. The MTP log shows t
 Flash Next ProposalNonfinite stream=request len=6772 cap=39572 top=-inf lse=nan cache=own batched=false input=head_streams input_finite=false row_finite=false
 ```
 
-The crash (DFlash2):
+The crash (DFlash2), with the engine log lines just before it. The two `done` lines are the coding agent's previous requests in the same conversation; the last `prompt cache` line is the crashing request (6,772 prompt tokens). The prompt cache was full at this point (16,303 of 16,384 MiB, 200 entries evicted), but a later replay of the same request on a freshly started engine crashed the same way.
 
 ```text
+[tensorfold] done chatcmpl-3077053813a6377934c7f6e82325607a prompt=5567 cached=4533 thinking=True effort=high tokens=171 sha=866a5989dbcc finish=stop rounds=40 accepted=130/290 ttft=0.778 decode=1.661 elapsed=2.439 queued=0.000 tok/s=102.3 seed=4459437769703572533 cache=none
+[tensorfold] 127.0.0.1 "POST /v1/chat/completions HTTP/1.1" 200 -
+info: prompt cache: 6404 tokens, resumed at 1672, kept 1; 71 states, 16144 MiB and 0 MiB spare of 16384 MiB (hits 286, misses 2, evicted 200, refused 0, failed 0, trimmed 6)
+[tensorfold] done chatcmpl-33c463cf78fb24dbced5f8900e215117 prompt=6404 cached=1672 thinking=True effort=high tokens=66 sha=70169e18b5d4 finish=stop rounds=15 accepted=50/154 ttft=2.726 decode=0.680 elapsed=3.406 queued=0.000 tok/s=95.6 seed=2168260886197497545 cache=prompt_changed at=2143 lost=471
+[tensorfold] 127.0.0.1 "POST /v1/chat/completions HTTP/1.1" 200 -
+info: prompt cache: 6772 tokens, resumed at 1672, kept 1; 72 states, 16303 MiB and 0 MiB spare of 16384 MiB (hits 287, misses 2, evicted 200, refused 0, failed 0, trimmed 6)
 Segmentation fault at address 0xed04586bee00
 /tensorfold/zig/src/core/lanes/draft_tree.zig:126:5: 0x56d9820 in bf32 (tensorfold-native)
 /tensorfold/zig/src/core/lanes/draft_tree.zig:133:80: 0x56d93bb in choice (tensorfold-native)
@@ -111,6 +117,8 @@ Segmentation fault at address 0xed04586bee00
 /tensorfold/zig/src/core/lanes/open_first.zig:54:22: 0x59d548b in opened (tensorfold-native)
 /tensorfold/zig/src/core/lanes/open.zig:22:20: 0x59f2c17 in addCommitted (tensorfold-native)
 /tensorfold/zig/src/core/lane_host_run.zig:39:26: 0x5986927 in loop__func_21281 (tensorfold-native)
+???:?:?: 0xeb09cc9b595b in ??? (/lib/aarch64-linux-gnu/libc.so.6)
+???:?:?: 0xeb09cca1b89b in ??? (/lib/aarch64-linux-gnu/libc.so.6)
 ```
 
 ## What was ruled out
