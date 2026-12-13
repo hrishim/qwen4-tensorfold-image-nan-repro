@@ -1,6 +1,6 @@
-# Qwen4-35B-A3B FP8 on TensorFold: NaN from the first token with one photo sent 4 times in a message (FP8 KV cache)
+# Qwen4-35B-A3B FP8 on TensorFold: NaN from the first token with one photo sent 7 times in a message (FP8 KV cache)
 
-Sending one photo 4 times in a single message makes Qwen4-35B-A3B FP8, served by TensorFold, produce NaN output from the very first token, every time. Which requests fail depends on the exact images (3 or 5 copies of the same photo work, 7 or 9 different photos fail); a request that fails always fails. It happens with the recipe's default FP8 KV cache; with a BF16 KV cache (`KV_DTYPE=bf16`) every failing case works. Same bug as MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark#8 (https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark/issues/8). Found while using the Pi coding agent, which reads several photos into one conversation; this folder reproduces it with one plain request and public-domain photos.
+Sending one photo 7 times in a single message makes Qwen4-35B-A3B FP8, served by TensorFold, produce NaN output from the very first token, every time. Which requests fail depends on the exact images, and also on how TensorFold was started: with the recipe's plain settings (13 Dec), 7 copies of `photo_6.jpg` and 4 copies of `photo_9.jpg` fail every time; with TensorFold's drafter trace on (12 Dec, the tables below) more cases failed, including 4 copies of `photo_6.jpg`. Within one running server a request gives the same result every time. It happens with the recipe's default FP8 KV cache; with a BF16 KV cache (`KV_DTYPE=bf16`) every failing case works. Same bug as MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark#8 (https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark/issues/8). Found while using the Pi coding agent, which reads several photos into one conversation; this folder reproduces it with one plain request and public-domain photos.
 
 ## Setup
 
@@ -15,24 +15,24 @@ Sending one photo 4 times in a single message makes Qwen4-35B-A3B FP8, served by
 ./start.sh                       # in the recipe folder; serves on http://127.0.0.1:8888/v1
 
 # one photo, sent several times
-python3 repro.py                 # 4 copies of photo_6.jpg -> RESULT: BROKEN (NaN output)
-python3 repro.py --copies 3      # 3 copies of photo_6.jpg -> RESULT: OK
+python3 repro.py                 # 7 copies of photo_6.jpg -> RESULT: BROKEN (NaN output)
+python3 repro.py --photo 9 --copies 4   # 4 copies of photo_9.jpg -> RESULT: BROKEN
 
 # all the photos, each once
-python3 repro.py --photos 9      # photo_1.jpg to photo_9.jpg -> RESULT: BROKEN
+python3 repro.py --photos 9      # photo_1.jpg to photo_9.jpg (BROKEN on 12 Dec, OK with plain settings on 13 Dec)
 python3 repro.py --photos 8      # photo_1.jpg to photo_8.jpg -> RESULT: OK
 ```
 
 `repro.py` uses only the Python standard library. It sends one user message: the text "Describe these photos." followed by the photos, all in that one message. The photos are 9 CC0 photos from StockSnap in `photos/` (kitchen and food scenes, 960 pixels wide; sources in `photos/SOURCES.md`). Options:
 
 - `--photos N`: send the first N different photos, `photo_1.jpg` to `photo_N.jpg` (1 to 9).
-- `--copies N`: send N copies of one photo (default 4); ignored when `--photos` is given.
+- `--copies N`: send N copies of one photo (default 7); ignored when `--photos` is given.
 - `--photo K`: which photo `--copies` repeats (default 6, `photo_6.jpg`).
 - `--url` (default `http://127.0.0.1:8888/v1`), `--model` (default: the first model the server lists), `--max-tokens` (default 64).
 
 ## Results
 
-Each case was run at least twice, always with the same outcome.
+These tables were measured on 12 Dec, with TensorFold's drafter trace on (`TF_Q35_DFLASH_TRACE`). On 13 Dec, with the recipe's plain settings, the cases marked BROKEN were run again: only 7 copies of `photo_6.jpg` and 4 copies of `photo_9.jpg` failed (each every time); the others worked. Each case was run at least twice, always with the same outcome on the same running server.
 
 All the photos, each once (`--photos N`):
 
@@ -76,7 +76,7 @@ With only the KV cache changed to BF16 (`KV_DTYPE=bf16`, which makes `start.sh` 
 
 ## What happens
 
-The stream opens, the first reasoning token is `!`, then the engine sends an error. Output of `repro.py` with its defaults (this server serves the model under the name `qwen4-35b-fp8`; the recipe's default name is `Qwen4-35B-FP8`):
+The stream opens, the first reasoning token is `!`, then the engine sends an error. Output of `repro.py` for 4 copies of `photo_6.jpg` on 12 Dec (this server serves the model under the name `qwen4-35b-fp8`; the recipe's default name is `Qwen4-35B-FP8`):
 
 ```text
 model qwen4-35b-fp8, 4 copies of photo_6.jpg, in one message
@@ -135,9 +135,10 @@ Segmentation fault at address 0xed04586bee00
 
 ## What was ruled out
 
+- **Not the FP8 block summaries (QSA pooled keys):** with `POOLED_FP8=0` (pooled keys kept in BF16, KV cache still FP8), 4 and 7 copies of `photo_6.jpg` and 4 copies of `photo_9.jpg` still fail every time (13 Dec).
 - **Not one bad photo:** every photo works on its own.
 - **Not engine state:** fails as the first image request on a freshly started engine, and every time it is repeated.
-- **Not prompt length or the prefill chunk:** 4 copies of `photo_6.jpg` are 2,434 prompt tokens and fail, while 5 copies are longer and work; the prefill chunk is 4,352 tokens.
+- **Not prompt length or the prefill chunk:** on 12 Dec, 4 copies of `photo_6.jpg` (2,434 prompt tokens) failed, while 5 copies are longer and worked; the prefill chunk is 4,352 tokens.
 - **Not the request, and not the FP8 precision as such:** the same requests get normal replies from Qwen4-35B-A3B on OpenRouter, both in BF16 and in FP8 (see below).
 
 ## The same requests on OpenRouter

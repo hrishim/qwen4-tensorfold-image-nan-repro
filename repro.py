@@ -3,7 +3,7 @@
 
 Python 3 standard library only. The request is a single user message: the text "Describe these photos." followed by
 the photos, all in that one message. Two ways to choose the photos (photos/photo_1.jpg ... photo_9.jpg, CC0):
-    python3 repro.py                      # 4 copies of photo_6.jpg (the default)
+    python3 repro.py                      # 7 copies of photo_6.jpg (the default)
     python3 repro.py --copies 3           # 3 copies of photo_6.jpg
     python3 repro.py --copies 4 --photo 3 # 4 copies of photo_3.jpg
     python3 repro.py --photos 9           # photo_1.jpg to photo_9.jpg, each once
@@ -30,8 +30,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--photos", type=int, metavar="N", choices=range(1, 10),
                     help="send the first N different photos, photo_1.jpg to photo_N.jpg (1 to 9)")
-    ap.add_argument("--copies", type=int, default=4, metavar="N",
-                    help="send N copies of one photo (default 4); ignored when --photos is given")
+    ap.add_argument("--copies", type=int, default=7, metavar="N",
+                    help="send N copies of one photo (default 7); ignored when --photos is given")
     ap.add_argument("--photo", type=int, default=6, metavar="K", choices=range(1, 10),
                     help="which photo --copies repeats, photo_K.jpg (default 6)")
     ap.add_argument("--url", default="http://127.0.0.1:8888/v1")
